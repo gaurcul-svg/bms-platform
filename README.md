@@ -72,13 +72,22 @@ All routes below (except `/health` and `/auth/*`) require `Authorization: Bearer
 - `POST /maintenance-tickets`, `GET /maintenance-tickets` (tenants see only their own), `GET/PATCH /maintenance-tickets/:id`
 - `POST /access/events` (admin/staff, for device/integration use), `GET /access/events` (admin/staff), `GET /access/events/me` (tenant's own history)
 - `POST /hvac/zones` (admin/staff), `GET /hvac/zones`, `PATCH /hvac/zones/:id` (admin/staff)
+- `POST /billing/invoices` (admin/staff), `GET /billing/invoices` (tenants see only their own), `GET /billing/invoices/:id`
+- `POST /billing/invoices/:id/payments` (admin/staff) — records a payment, marks the invoice paid once fully covered
+- `POST /security/incidents` (any authenticated user), `GET /security/incidents` (admin/staff), `PATCH /security/incidents/:id` (admin/staff)
+
+## Tests
+
+`npm test` runs vitest. For now this covers the zod validation schemas that guard
+write endpoints; there's no CI database yet, so route/integration tests aren't
+wired up (see roadmap).
 
 ## Roadmap (next PRs)
 
 1. Access control: door/device registry, real-time event ingestion from physical hardware
 2. HVAC: telemetry ingestion pipeline (vs. the current manual `PATCH` for readings)
 3. Maintenance: comments, attachments, SLA/notifications
-4. Billing: invoices, payments, integration with a payment processor
-5. Security: incident log, camera/alarm integration
+4. Billing: recurring invoice generation, real payment processor integration (Stripe etc.)
+5. Security: camera/alarm integration, incident notifications
 6. Frontend: staff dashboard + tenant portal
-7. Tests: integration tests against a real Postgres instance (none yet)
+7. Tests: spin up Postgres in CI and add route/integration tests against it
