@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bms
+      POSTGRES_PASSWORD: bms
+      POSTGRES_DB: bms
+    ports:
+      - "5432:5432"
+    volumes:
+      - bms_db_data:/var/lib/postgresql/data
+
+volumes:
+  bms_db_data:

@@ -1,0 +1,138 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+  TENANT
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum AccessResult {
+  GRANTED
+  DENIED
+}
+
+enum HvacMode {
+  OFF
+  HEAT
+  COOL
+  AUTO
+}
+
+model Building {
+  id        String   @id @default(cuid())
+  name      String
+  address   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  units              Unit[]
+  hvacZones          HvacZone[]
+  maintenanceTickets MaintenanceTicket[]
+  accessEvents       AccessEvent[]
+}
+
+model Unit {
+  id         String   @id @default(cuid())
+  building   Building @relation(fields: [buildingId], references: [id])
+  buildingId String
+  label      String // e.g. "4B", "Suite 210"
+  floor      Int?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  leases             TenantLease[]
+  maintenanceTickets MaintenanceTicket[]
+
+  @@unique([buildingId, label])
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(TENANT)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  leases             TenantLease[]
+  reportedTickets    MaintenanceTicket[] @relation("ReportedTickets")
+  assignedTickets    MaintenanceTicket[] @relation("AssignedTickets")
+  accessEvents       AccessEvent[]
+}
+
+model TenantLease {
+  id        String    @id @default(cuid())
+  tenant    User      @relation(fields: [tenantId], references: [id])
+  tenantId  String
+  unit      Unit      @relation(fields: [unitId], references: [id])
+  unitId    String
+  startDate DateTime
+  endDate   DateTime?
+  rentCents Int
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model MaintenanceTicket {
+  id          String         @id @default(cuid())
+  building    Building       @relation(fields: [buildingId], references: [id])
+  buildingId  String
+  unit        Unit?          @relation(fields: [unitId], references: [id])
+  unitId      String?
+  title       String
+  description String
+  status      TicketStatus   @default(OPEN)
+  priority    TicketPriority @default(MEDIUM)
+  reportedBy  User           @relation("ReportedTickets", fields: [reportedById], references: [id])
+  reportedById String
+  assignedTo  User?          @relation("AssignedTickets", fields: [assignedToId], references: [id])
+  assignedToId String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}
+
+model AccessEvent {
+  id          String       @id @default(cuid())
+  building    Building     @relation(fields: [buildingId], references: [id])
+  buildingId  String
+  user        User?        @relation(fields: [userId], references: [id])
+  userId      String?
+  doorOrGate  String
+  result      AccessResult
+  occurredAt  DateTime     @default(now())
+}
+
+model HvacZone {
+  id           String   @id @default(cuid())
+  building     Building @relation(fields: [buildingId], references: [id])
+  buildingId   String
+  name         String
+  mode         HvacMode @default(AUTO)
+  setpointC    Float    @default(21.0)
+  currentTempC Float?
+  updatedAt    DateTime @updatedAt
+
+  @@unique([buildingId, name])
+}
