@@ -61,11 +61,24 @@ npm run dev
 
 Health check: `GET http://localhost:3000/health`
 
+## API overview
+
+All routes below (except `/health` and `/auth/*`) require `Authorization: Bearer <token>`.
+
+- `POST /auth/signup`, `POST /auth/login`
+- `GET /users/me`
+- `GET /buildings`, `POST /buildings` (admin/staff), `GET /buildings/:id`
+- `POST /buildings/:id/units` (admin/staff), `GET /buildings/:id/units`
+- `POST /maintenance-tickets`, `GET /maintenance-tickets` (tenants see only their own), `GET/PATCH /maintenance-tickets/:id`
+- `POST /access/events` (admin/staff, for device/integration use), `GET /access/events` (admin/staff), `GET /access/events/me` (tenant's own history)
+- `POST /hvac/zones` (admin/staff), `GET /hvac/zones`, `PATCH /hvac/zones/:id` (admin/staff)
+
 ## Roadmap (next PRs)
 
-1. Access control: door/device registry, real-time access event ingestion
-2. HVAC: zone telemetry ingestion + setpoint control endpoints
-3. Maintenance: full ticket lifecycle (assignment, comments, attachments)
+1. Access control: door/device registry, real-time event ingestion from physical hardware
+2. HVAC: telemetry ingestion pipeline (vs. the current manual `PATCH` for readings)
+3. Maintenance: comments, attachments, SLA/notifications
 4. Billing: invoices, payments, integration with a payment processor
 5. Security: incident log, camera/alarm integration
 6. Frontend: staff dashboard + tenant portal
+7. Tests: integration tests against a real Postgres instance (none yet)
