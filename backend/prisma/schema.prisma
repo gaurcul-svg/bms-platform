@@ -1,0 +1,204 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  STAFF
+  TENANT
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  RESOLVED
+  CLOSED
+}
+
+enum TicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum AccessResult {
+  GRANTED
+  DENIED
+}
+
+enum HvacMode {
+  OFF
+  HEAT
+  COOL
+  AUTO
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  OVERDUE
+  VOID
+}
+
+enum IncidentSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IncidentStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+}
+
+model Building {
+  id        String   @id @default(cuid())
+  name      String
+  address   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  units              Unit[]
+  hvacZones          HvacZone[]
+  maintenanceTickets MaintenanceTicket[]
+  accessEvents       AccessEvent[]
+  securityIncidents  SecurityIncident[]
+}
+
+model Unit {
+  id         String   @id @default(cuid())
+  building   Building @relation(fields: [buildingId], references: [id])
+  buildingId String
+  label      String // e.g. "4B", "Suite 210"
+  floor      Int?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  leases             TenantLease[]
+  maintenanceTickets MaintenanceTicket[]
+
+  @@unique([buildingId, label])
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         Role     @default(TENANT)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  leases             TenantLease[]
+  reportedTickets    MaintenanceTicket[] @relation("ReportedTickets")
+  assignedTickets    MaintenanceTicket[] @relation("AssignedTickets")
+  accessEvents       AccessEvent[]
+  invoices           Invoice[]
+  reportedIncidents  SecurityIncident[] @relation("ReportedIncidents")
+}
+
+model TenantLease {
+  id        String    @id @default(cuid())
+  tenant    User      @relation(fields: [tenantId], references: [id])
+  tenantId  String
+  unit      Unit      @relation(fields: [unitId], references: [id])
+  unitId    String
+  startDate DateTime
+  endDate   DateTime?
+  rentCents Int
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  invoices Invoice[]
+}
+
+model MaintenanceTicket {
+  id          String         @id @default(cuid())
+  building    Building       @relation(fields: [buildingId], references: [id])
+  buildingId  String
+  unit        Unit?          @relation(fields: [unitId], references: [id])
+  unitId      String?
+  title       String
+  description String
+  status      TicketStatus   @default(OPEN)
+  priority    TicketPriority @default(MEDIUM)
+  reportedBy  User           @relation("ReportedTickets", fields: [reportedById], references: [id])
+  reportedById String
+  assignedTo  User?          @relation("AssignedTickets", fields: [assignedToId], references: [id])
+  assignedToId String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}
+
+model AccessEvent {
+  id          String       @id @default(cuid())
+  building    Building     @relation(fields: [buildingId], references: [id])
+  buildingId  String
+  user        User?        @relation(fields: [userId], references: [id])
+  userId      String?
+  doorOrGate  String
+  result      AccessResult
+  occurredAt  DateTime     @default(now())
+}
+
+model HvacZone {
+  id           String   @id @default(cuid())
+  building     Building @relation(fields: [buildingId], references: [id])
+  buildingId   String
+  name         String
+  mode         HvacMode @default(AUTO)
+  setpointC    Float    @default(21.0)
+  currentTempC Float?
+  updatedAt    DateTime @updatedAt
+
+  @@unique([buildingId, name])
+}
+
+model Invoice {
+  id          String        @id @default(cuid())
+  tenant      User          @relation(fields: [tenantId], references: [id])
+  tenantId    String
+  lease       TenantLease?  @relation(fields: [leaseId], references: [id])
+  leaseId     String?
+  amountCents Int
+  status      InvoiceStatus @default(DRAFT)
+  dueDate     DateTime
+  paidAt      DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  payments Payment[]
+}
+
+model Payment {
+  id          String   @id @default(cuid())
+  invoice     Invoice  @relation(fields: [invoiceId], references: [id])
+  invoiceId   String
+  amountCents Int
+  method      String // e.g. "card", "bank_transfer", "cash"
+  reference   String? // external processor reference
+  paidAt      DateTime @default(now())
+}
+
+model SecurityIncident {
+  id          String           @id @default(cuid())
+  building    Building         @relation(fields: [buildingId], references: [id])
+  buildingId  String
+  title       String
+  description String
+  severity    IncidentSeverity @default(MEDIUM)
+  status      IncidentStatus   @default(OPEN)
+  reportedBy   User            @relation("ReportedIncidents", fields: [reportedById], references: [id])
+  reportedById String
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
