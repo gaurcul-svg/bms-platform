@@ -28,11 +28,15 @@ export function StaffDashboard() {
   return (
     <div className="page">
       <header>
-        <h1>Staff Dashboard</h1>
+        <div className="brand">
+          <span className="bolt">⚡</span>
+          <span>VOLTCOIL BMS</span>
+        </div>
         <div>
           {session!.user.name} ({session!.user.role}) <button onClick={logout}>Log out</button>
         </div>
       </header>
+      <h1>Staff Dashboard</h1>
       {error && <p className="error">{error}</p>}
 
       <section>

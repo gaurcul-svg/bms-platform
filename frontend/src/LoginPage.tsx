@@ -24,7 +24,11 @@ export function LoginPage() {
   return (
     <div className="centered">
       <form onSubmit={onSubmit} className="card">
-        <h1>BMS Login</h1>
+        <div className="brand">
+          <span className="bolt">⚡</span>
+          <span>VOLTCOIL BMS</span>
+        </div>
+        <h1>Sign in</h1>
         <label>
           Email
           <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required />
