@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma";
 import { requireAuth, requireRole } from "../middleware/auth";
+import { paymentProvider } from "../integrations/payments";
 
 export const billingRouter = Router();
 
@@ -67,8 +68,13 @@ billingRouter.post("/invoices/:id/payments", requireRole("ADMIN", "STAFF"), asyn
     return res.status(404).json({ error: "Invoice not found" });
   }
 
+  const intent = await paymentProvider.createPaymentIntent(parsed.data.amountCents, "usd");
+  if (intent.status !== "succeeded") {
+    return res.status(402).json({ error: "Payment was not completed", intent });
+  }
+
   const payment = await prisma.payment.create({
-    data: { ...parsed.data, invoiceId: invoice.id },
+    data: { ...parsed.data, reference: parsed.data.reference ?? intent.id, invoiceId: invoice.id },
   });
 
   const paidTotal = await prisma.payment.aggregate({

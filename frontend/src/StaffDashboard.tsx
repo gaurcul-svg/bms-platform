@@ -1,0 +1,89 @@
+import { useEffect, useState } from "react";
+import { useAuth } from "./AuthContext";
+import { api } from "./api";
+
+export function StaffDashboard() {
+  const { session, logout } = useAuth();
+  const token = session!.token;
+  const [buildings, setBuildings] = useState<any[]>([]);
+  const [tickets, setTickets] = useState<any[]>([]);
+  const [incidents, setIncidents] = useState<any[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    Promise.all([api.buildings(token), api.allTickets(token), api.incidents(token)])
+      .then(([b, t, i]) => {
+        setBuildings(b);
+        setTickets(t);
+        setIncidents(i);
+      })
+      .catch((err) => setError(err.message));
+  }, [token]);
+
+  async function resolveTicket(id: string) {
+    await api.updateTicket(token, id, { status: "RESOLVED" });
+    setTickets(await api.allTickets(token));
+  }
+
+  return (
+    <div className="page">
+      <header>
+        <h1>Staff Dashboard</h1>
+        <div>
+          {session!.user.name} ({session!.user.role}) <button onClick={logout}>Log out</button>
+        </div>
+      </header>
+      {error && <p className="error">{error}</p>}
+
+      <section>
+        <h2>Buildings ({buildings.length})</h2>
+        <ul>
+          {buildings.map((b) => (
+            <li key={b.id}>
+              {b.name} — {b.address}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section>
+        <h2>Maintenance tickets</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Status</th>
+              <th>Priority</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {tickets.map((t) => (
+              <tr key={t.id}>
+                <td>{t.title}</td>
+                <td>{t.status}</td>
+                <td>{t.priority}</td>
+                <td>
+                  {t.status !== "RESOLVED" && t.status !== "CLOSED" && (
+                    <button onClick={() => resolveTicket(t.id)}>Mark resolved</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section>
+        <h2>Security incidents</h2>
+        <ul>
+          {incidents.map((i) => (
+            <li key={i.id}>
+              [{i.severity}] {i.title} — {i.status}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
