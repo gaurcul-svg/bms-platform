@@ -6,6 +6,15 @@ import { startSimulatedFleet } from "./bacnet/simFleet";
 import { seedDemoFleet } from "./bacnet/seedDemoFleet";
 import { createRealtimeServer } from "./realtime/socket";
 
+// A transient DB hiccup (e.g. a momentary pool timeout) throwing inside an
+// async route handler becomes an unhandled rejection in Express 4, which by
+// default takes the whole process down. Log and keep running instead —
+// the request that triggered it still fails, but one bad request shouldn't
+// restart the server and drop every other in-flight connection.
+process.on("unhandledRejection", (err) => {
+  console.error("[unhandled-rejection]", err);
+});
+
 async function main() {
   const simulateHardware = process.env.BACNET_SIMULATE !== "false";
   if (simulateHardware) {
