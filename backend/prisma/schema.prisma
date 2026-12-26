@@ -106,12 +106,64 @@ enum AlarmSeverity {
   CRITICAL
 }
 
+// A physical storey of the building. Each floor typically has its own
+// DDC panel(s) for HVAC terminals and for lighting, per real BMS practice.
+model Floor {
+  id         String   @id @default(cuid())
+  building   Building @relation(fields: [buildingId], references: [id])
+  buildingId String
+  name       String // e.g. "Floor 3"
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  tenants Tenant[]
+  devices Device[]
+
+  @@unique([buildingId, name])
+}
+
+// A tenant company occupying a leased space on a floor. Each floor can host
+// several tenants; equipment and dashboards are filterable by tenant as well
+// as by floor, matching how facilities teams actually bill/report energy
+// and service requests per occupant.
+model Tenant {
+  id        String   @id @default(cuid())
+  floor     Floor    @relation(fields: [floorId], references: [id])
+  floorId   String
+  name      String // e.g. "Acme Corp"
+  suite     String? // e.g. "Suite 310"
+  createdAt DateTime @default(now())
+
+  zones Zone[]
+
+  @@unique([floorId, name])
+}
+
+// A controllable area within a tenant's space: a VAV/FCU-served room
+// cluster, or a lighting circuit's coverage area. Lets the dashboard and
+// bulk actions group terminal-level points without needing one Device row
+// per terminal.
+model Zone {
+  id        String   @id @default(cuid())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id])
+  tenantId  String
+  name      String // e.g. "Zone 3A", "Open Office East"
+  zoneType  String // "HVAC" | "LIGHTING"
+  createdAt DateTime @default(now())
+
+  points Point[]
+
+  @@unique([tenantId, name, zoneType])
+}
+
 model Device {
   id              String         @id @default(cuid())
   building        Building       @relation(fields: [buildingId], references: [id])
   buildingId      String
+  floor           Floor?         @relation(fields: [floorId], references: [id])
+  floorId         String?
   name            String // e.g. "AHU-1 DDC Controller"
-  equipmentType   String // e.g. "AHU", "CHILLER", "ZONE_CONTROLLER"
+  equipmentType   String // e.g. "AHU", "VAV_FCU_PANEL", "LIGHTING_PANEL", "CHILLER_PLANT"
   protocol        DeviceProtocol @default(BACNET_IP)
   // BACnet/IP address of the physical DDC, or of the simulated device for demo purposes
   host            String
@@ -131,6 +183,8 @@ model Point {
   id              String          @id @default(cuid())
   device          Device          @relation(fields: [deviceId], references: [id])
   deviceId        String
+  zone            Zone?           @relation(fields: [zoneId], references: [id])
+  zoneId          String?
   name            String // e.g. "Supply Air Temp", "Supply Air Setpoint"
   objectType      PointObjectType
   objectInstance  Int // BACnet object instance within the device
@@ -174,15 +228,19 @@ model ControlCommand {
 }
 
 model Alarm {
-  id         String        @id @default(cuid())
-  point      Point         @relation(fields: [pointId], references: [id])
-  pointId    String
-  type       AlarmType
-  severity   AlarmSeverity @default(MEDIUM)
-  message    String
-  active     Boolean       @default(true)
-  raisedAt   DateTime      @default(now())
-  clearedAt  DateTime?
+  id             String        @id @default(cuid())
+  point          Point         @relation(fields: [pointId], references: [id])
+  pointId        String
+  type           AlarmType
+  severity       AlarmSeverity @default(MEDIUM)
+  message        String
+  active         Boolean       @default(true)
+  acknowledged   Boolean       @default(false)
+  acknowledgedBy User?         @relation(fields: [acknowledgedById], references: [id])
+  acknowledgedById String?
+  acknowledgedAt DateTime?
+  raisedAt       DateTime      @default(now())
+  clearedAt      DateTime?
 }
 
 model Building {
@@ -198,6 +256,7 @@ model Building {
   accessEvents       AccessEvent[]
   securityIncidents  SecurityIncident[]
   devices            Device[]
+  floors             Floor[]
 }
 
 model Unit {
@@ -231,6 +290,7 @@ model User {
   invoices           Invoice[]
   reportedIncidents  SecurityIncident[] @relation("ReportedIncidents")
   issuedCommands     ControlCommand[]
+  acknowledgedAlarms Alarm[]
 }
 
 model TenantLease {

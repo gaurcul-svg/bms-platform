@@ -19,8 +19,12 @@ type Device = {
   name: string;
   equipmentType: string;
   status: "ONLINE" | "OFFLINE" | "FAULT";
+  floorId: string | null;
   points: Point[];
 };
+
+type Tenant = { id: string; name: string; suite: string | null };
+type Floor = { id: string; name: string; tenants: Tenant[] };
 
 type Alarm = {
   id: string;
@@ -29,6 +33,8 @@ type Alarm = {
   severity: string;
   message: string;
   active: boolean;
+  acknowledged: boolean;
+  point?: { name: string; device?: { name: string } };
 };
 
 function formatValue(point: Point) {
@@ -42,6 +48,9 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
   const token = session!.token;
   const canControl = session!.user.role === "ADMIN" || session!.user.role === "STAFF";
 
+  const [floors, setFloors] = useState<Floor[]>([]);
+  const [selectedFloorId, setSelectedFloorId] = useState<string | "PLANT" | null>(null);
+  const [selectedTenantId, setSelectedTenantId] = useState<string>("");
   const [devices, setDevices] = useState<Device[]>([]);
   const [alarms, setAlarms] = useState<Alarm[]>([]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -51,13 +60,33 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
 
   useEffect(() => {
     if (!buildingId) return;
-    Promise.all([api.devices(token, buildingId), api.alarms(token, buildingId)])
-      .then(([d, a]) => {
-        setDevices(d);
-        setAlarms(a);
-      })
-      .catch((err) => setError(err.message));
+    api.floors(token, buildingId).then(setFloors).catch((err) => setError(err.message));
+    api.alarms(token, buildingId).then(setAlarms).catch((err) => setError(err.message));
   }, [token, buildingId]);
+
+  useEffect(() => {
+    if (floors.length > 0 && selectedFloorId === null) {
+      setSelectedFloorId(floors[0].id);
+    }
+  }, [floors, selectedFloorId]);
+
+  useEffect(() => {
+    if (!buildingId || !selectedFloorId) return;
+    setSelectedTenantId("");
+    const floorId = selectedFloorId === "PLANT" ? undefined : selectedFloorId;
+    api
+      .devices(token, buildingId, floorId)
+      .then((d) => setDevices(selectedFloorId === "PLANT" ? d.filter((x) => x.floorId === null) : d))
+      .catch((err) => setError(err.message));
+  }, [token, buildingId, selectedFloorId]);
+
+  useEffect(() => {
+    if (!buildingId || !selectedFloorId || selectedFloorId === "PLANT") return;
+    api
+      .devices(token, buildingId, selectedFloorId, selectedTenantId || undefined)
+      .then(setDevices)
+      .catch((err) => setError(err.message));
+  }, [token, buildingId, selectedTenantId]);
 
   useEffect(() => {
     if (!buildingId) return;
@@ -86,7 +115,19 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
     };
   }, [token, buildingId]);
 
-  const activeAlarms = useMemo(() => alarms.filter((a) => a.active), [alarms]);
+  const activeAlarms = useMemo(() => alarms.filter((a) => a.active && !a.acknowledged), [alarms]);
+  const acknowledgedAlarms = useMemo(() => alarms.filter((a) => a.active && a.acknowledged), [alarms]);
+
+  const currentFloor = floors.find((f) => f.id === selectedFloorId);
+
+  async function acknowledge(alarmId: string) {
+    try {
+      await api.acknowledgeAlarm(token, alarmId);
+      setAlarms((prev) => prev.map((a) => (a.id === alarmId ? { ...a, acknowledged: true } : a)));
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
 
   async function applySetpoint(point: Point) {
     const raw = drafts[point.id];
@@ -130,8 +171,52 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
       {activeAlarms.length > 0 && (
         <div className="alarm-banner">
           {activeAlarms.map((a) => (
-            <div key={a.id}>⚠ {a.message}</div>
+            <div key={a.id} className="alarm-row">
+              <span>
+                ⚠ [{a.severity}] {a.point?.device?.name ? `${a.point.device.name} — ` : ""}
+                {a.point?.name ? `${a.point.name}: ` : ""}
+                {a.message}
+              </span>
+              {canControl && <button onClick={() => acknowledge(a.id)}>Acknowledge</button>}
+            </div>
           ))}
+        </div>
+      )}
+      {acknowledgedAlarms.length > 0 && (
+        <p className="text-dim">{acknowledgedAlarms.length} alarm(s) acknowledged, still active.</p>
+      )}
+
+      <div className="floor-tabs">
+        {floors.map((f) => (
+          <button
+            key={f.id}
+            className={selectedFloorId === f.id ? "floor-tab active" : "floor-tab"}
+            onClick={() => setSelectedFloorId(f.id)}
+          >
+            {f.name}
+          </button>
+        ))}
+        <button
+          className={selectedFloorId === "PLANT" ? "floor-tab active" : "floor-tab"}
+          onClick={() => setSelectedFloorId("PLANT")}
+        >
+          Central Plant
+        </button>
+      </div>
+
+      {currentFloor && (
+        <div className="tenant-filter">
+          <label>
+            Company:{" "}
+            <select value={selectedTenantId} onChange={(e) => setSelectedTenantId(e.target.value)}>
+              <option value="">All companies on this floor</option>
+              {currentFloor.tenants.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} {t.suite ? `(${t.suite})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
       )}
 
@@ -177,6 +262,7 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
             </table>
           </div>
         ))}
+        {devices.length === 0 && <p className="text-dim">No equipment for this selection.</p>}
       </div>
     </section>
   );
