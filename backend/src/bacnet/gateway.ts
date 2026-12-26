@@ -65,6 +65,11 @@ export class BacnetGateway {
   private client: any;
   private listener: Listener = {};
   private limiter = new ConcurrencyLimiter(32);
+  // Separate, much tighter cap on concurrent database operations: free-tier
+  // Postgres allows only a handful of connections, and firing an update per
+  // point (plus history/alarm checks) for hundreds of points at once was
+  // exhausting Prisma's pool and starving unrelated requests like login.
+  private dbLimiter = new ConcurrencyLimiter(8);
 
   constructor() {
     this.client = new Bacnet({ port: GATEWAY_CLIENT_PORT, interface: DEMO_BACNET_HOST, apduTimeout: 4000 });
@@ -146,10 +151,10 @@ export class BacnetGateway {
             point.objectInstance,
           );
           const previous = point.presentValue;
-          await prisma.point.update({ where: { id: point.id }, data: { presentValue: value } });
+          await this.dbLimiter.run(() => prisma.point.update({ where: { id: point.id }, data: { presentValue: value } }));
 
           if (previous === null || Math.abs(previous - value) > 0.02) {
-            await prisma.pointHistory.create({ data: { pointId: point.id, value } });
+            await this.dbLimiter.run(() => prisma.pointHistory.create({ data: { pointId: point.id, value } }));
           }
 
           this.listener.onPointUpdate?.({
@@ -170,33 +175,39 @@ export class BacnetGateway {
 
     const deviceReachable = device.points.length === 0 || results.some(Boolean);
     const newStatus = deviceReachable ? "ONLINE" : "OFFLINE";
-    if (device.status !== newStatus) {
-      await prisma.device.update({
-        where: { id: device.id },
-        data: { status: newStatus, lastSeenAt: deviceReachable ? new Date() : device.lastSeenAt },
-      });
-    } else if (deviceReachable) {
-      await prisma.device.update({ where: { id: device.id }, data: { lastSeenAt: new Date() } });
-    }
+    await this.dbLimiter.run(async () => {
+      if (device.status !== newStatus) {
+        await prisma.device.update({
+          where: { id: device.id },
+          data: { status: newStatus, lastSeenAt: deviceReachable ? new Date() : device.lastSeenAt },
+        });
+      } else if (deviceReachable) {
+        await prisma.device.update({ where: { id: device.id }, data: { lastSeenAt: new Date() } });
+      }
+    });
   }
 
   private async evaluateAlarms(pointId: string, buildingId: string, min: number | null, max: number | null, value: number) {
     const outOfRange = (min !== null && value < min) || (max !== null && value > max);
-    const existing = await prisma.alarm.findFirst({ where: { pointId, active: true } });
+    const existing = await this.dbLimiter.run(() => prisma.alarm.findFirst({ where: { pointId, active: true } }));
 
     if (outOfRange && !existing) {
       const type = min !== null && value < min ? "LOW_LIMIT" : "HIGH_LIMIT";
-      const alarm = await prisma.alarm.create({
-        data: {
-          pointId,
-          type,
-          severity: "HIGH",
-          message: `Value ${value.toFixed(2)} is outside the configured range`,
-        },
-      });
+      const alarm = await this.dbLimiter.run(() =>
+        prisma.alarm.create({
+          data: {
+            pointId,
+            type,
+            severity: "HIGH",
+            message: `Value ${value.toFixed(2)} is outside the configured range`,
+          },
+        }),
+      );
       this.listener.onAlarm?.({ id: alarm.id, pointId, buildingId, type, severity: alarm.severity, message: alarm.message, active: true });
     } else if (!outOfRange && existing) {
-      await prisma.alarm.update({ where: { id: existing.id }, data: { active: false, clearedAt: new Date() } });
+      await this.dbLimiter.run(() =>
+        prisma.alarm.update({ where: { id: existing.id }, data: { active: false, clearedAt: new Date() } }),
+      );
       this.listener.onAlarm?.({ id: existing.id, pointId, buildingId, type: existing.type, severity: existing.severity, message: existing.message, active: false });
     }
   }
