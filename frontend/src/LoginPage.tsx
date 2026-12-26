@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useAuth } from "./AuthContext";
+import { Logo } from "./Logo";
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -25,7 +26,7 @@ export function LoginPage() {
     <div className="centered">
       <form onSubmit={onSubmit} className="card">
         <div className="brand">
-          <span className="bolt">⚡</span>
+          <Logo />
           <span>VOLTCOIL BMS</span>
         </div>
         <h1>Sign in</h1>

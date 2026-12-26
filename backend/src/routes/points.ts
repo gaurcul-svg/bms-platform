@@ -40,12 +40,35 @@ export function createPointsRouter(gateway: BacnetGateway) {
   });
 
   router.get("/points/:id/history", async (req, res) => {
+    const take = Math.min(Number(req.query.take) || 300, 500);
     const history = await prisma.pointHistory.findMany({
       where: { pointId: req.params.id },
       orderBy: { recordedAt: "desc" },
-      take: 200,
+      take,
     });
-    res.json(history);
+    res.json(history.reverse());
+  });
+
+  router.get("/points/history/bulk", async (req, res) => {
+    const idsParam = req.query.ids;
+    const ids = typeof idsParam === "string" ? idsParam.split(",").filter(Boolean) : [];
+    const take = Math.min(Number(req.query.take) || 60, 120);
+    if (ids.length === 0 || ids.length > 100) {
+      return res.status(400).json({ error: "Provide 1-100 point ids via ?ids=a,b,c" });
+    }
+    const result: Record<string, { value: number; recordedAt: string }[]> = {};
+    await Promise.all(
+      ids.map(async (pointId) => {
+        const rows = await prisma.pointHistory.findMany({
+          where: { pointId },
+          orderBy: { recordedAt: "desc" },
+          take,
+          select: { value: true, recordedAt: true },
+        });
+        result[pointId] = rows.reverse().map((r) => ({ value: r.value, recordedAt: r.recordedAt.toISOString() }));
+      }),
+    );
+    res.json(result);
   });
 
   router.get("/alarms", async (req, res) => {

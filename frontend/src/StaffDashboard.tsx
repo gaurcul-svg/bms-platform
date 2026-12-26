@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "./AuthContext";
 import { api } from "./api";
 import { EquipmentControl } from "./EquipmentControl";
+import { Logo } from "./Logo";
 
 export function StaffDashboard() {
   const { session, logout } = useAuth();
@@ -30,7 +31,7 @@ export function StaffDashboard() {
     <div className="page">
       <header>
         <div className="brand">
-          <span className="bolt">⚡</span>
+          <Logo />
           <span>VOLTCOIL BMS</span>
         </div>
         <div>

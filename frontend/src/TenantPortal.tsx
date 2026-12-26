@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "./AuthContext";
 import { api } from "./api";
+import { Logo } from "./Logo";
 
 export function TenantPortal() {
   const { session, logout } = useAuth();
@@ -37,7 +38,7 @@ export function TenantPortal() {
     <div className="page">
       <header>
         <div className="brand">
-          <span className="bolt">⚡</span>
+          <Logo />
           <span>VOLTCOIL BMS</span>
         </div>
         <div>
