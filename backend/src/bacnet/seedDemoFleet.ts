@@ -17,6 +17,25 @@ export async function seedDemoFleet() {
     });
   }
 
+  // Previous increments seeded a smaller/differently-shaped demo fleet. Clean
+  // up any devices that no longer match the current DEMO_FLEET so the live
+  // demo doesn't end up with stale orphaned equipment alongside the new one.
+  const currentNames = new Set(DEMO_FLEET.map((d) => d.name));
+  const staleDevices = await prisma.device.findMany({
+    where: { buildingId: building.id, name: { notIn: Array.from(currentNames) } },
+    select: { id: true },
+  });
+  if (staleDevices.length > 0) {
+    const staleDeviceIds = staleDevices.map((d) => d.id);
+    const stalePoints = await prisma.point.findMany({ where: { deviceId: { in: staleDeviceIds } }, select: { id: true } });
+    const stalePointIds = stalePoints.map((p) => p.id);
+    await prisma.pointHistory.deleteMany({ where: { pointId: { in: stalePointIds } } });
+    await prisma.controlCommand.deleteMany({ where: { pointId: { in: stalePointIds } } });
+    await prisma.alarm.deleteMany({ where: { pointId: { in: stalePointIds } } });
+    await prisma.point.deleteMany({ where: { id: { in: stalePointIds } } });
+    await prisma.device.deleteMany({ where: { id: { in: staleDeviceIds } } });
+  }
+
   const floorCache = new Map<number, string>();
   const tenantCache = new Map<string, string>(); // `${floorIndex}:${tenantIndex}` -> tenantId
   const zoneCache = new Map<string, string>(); // `${tenantId}:${zoneName}:${zoneType}` -> zoneId
