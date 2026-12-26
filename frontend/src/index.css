@@ -189,3 +189,66 @@ ul li:last-child {
 .error {
   color: #ff6b6b;
 }
+
+.alarm-banner {
+  background: #4a1a1a;
+  border: 1px solid #ff6b6b;
+  border-radius: 8px;
+  padding: 0.6rem 0.9rem;
+  margin-bottom: 1rem;
+  color: #ffb3b3;
+}
+
+.device-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.device-card {
+  background: var(--navy-light);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.9rem;
+}
+
+.device-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.status-pill {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+}
+
+.status-online {
+  background: #0d3a2a;
+  color: #4ade80;
+}
+
+.status-offline,
+.status-fault {
+  background: #4a1a1a;
+  color: #ff8a8a;
+}
+
+.setpoint-control {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.setpoint-control input {
+  width: 70px;
+  background: var(--navy);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  padding: 0.25rem;
+}

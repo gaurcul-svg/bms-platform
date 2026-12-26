@@ -9,8 +9,10 @@ import { accessRouter } from "./routes/access";
 import { hvacRouter } from "./routes/hvac";
 import { billingRouter } from "./routes/billing";
 import { securityRouter } from "./routes/security";
+import { createPointsRouter } from "./routes/points";
+import type { BacnetGateway } from "./bacnet/gateway";
 
-export function createApp() {
+export function createApp(gateway?: BacnetGateway) {
   const app = express();
   app.use(cors());
   app.use(express.json());
@@ -24,6 +26,9 @@ export function createApp() {
   app.use("/hvac", hvacRouter);
   app.use("/billing", billingRouter);
   app.use("/security", securityRouter);
+  if (gateway) {
+    app.use("/bms", createPointsRouter(gateway));
+  }
 
   return app;
 }

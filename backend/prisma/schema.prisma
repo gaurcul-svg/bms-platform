@@ -60,6 +60,131 @@ enum IncidentStatus {
   RESOLVED
 }
 
+enum DeviceProtocol {
+  BACNET_IP
+  MODBUS_TCP
+}
+
+enum DeviceStatus {
+  ONLINE
+  OFFLINE
+  FAULT
+}
+
+enum PointObjectType {
+  ANALOG_INPUT
+  ANALOG_OUTPUT
+  ANALOG_VALUE
+  BINARY_INPUT
+  BINARY_OUTPUT
+  BINARY_VALUE
+}
+
+enum PointKind {
+  SENSOR
+  SETPOINT
+  COMMAND
+  STATUS
+}
+
+enum CommandStatus {
+  APPLIED
+  REJECTED
+}
+
+enum AlarmType {
+  HIGH_LIMIT
+  LOW_LIMIT
+  OFFLINE
+  COMM_FAILURE
+}
+
+enum AlarmSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model Device {
+  id              String         @id @default(cuid())
+  building        Building       @relation(fields: [buildingId], references: [id])
+  buildingId      String
+  name            String // e.g. "AHU-1 DDC Controller"
+  equipmentType   String // e.g. "AHU", "CHILLER", "ZONE_CONTROLLER"
+  protocol        DeviceProtocol @default(BACNET_IP)
+  // BACnet/IP address of the physical DDC, or of the simulated device for demo purposes
+  host            String
+  port            Int            @default(47808)
+  bacnetDeviceId  Int            @unique // BACnet device object instance number
+  status          DeviceStatus   @default(OFFLINE)
+  lastSeenAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  points Point[]
+
+  @@unique([buildingId, name])
+}
+
+model Point {
+  id              String          @id @default(cuid())
+  device          Device          @relation(fields: [deviceId], references: [id])
+  deviceId        String
+  name            String // e.g. "Supply Air Temp", "Supply Air Setpoint"
+  objectType      PointObjectType
+  objectInstance  Int // BACnet object instance within the device
+  kind            PointKind
+  unit            String // e.g. "degC", "percent", "bool", "status"
+  writable        Boolean         @default(false)
+  minValue        Float?
+  maxValue        Float?
+  presentValue    Float?
+  updatedAt       DateTime        @updatedAt
+  createdAt       DateTime        @default(now())
+
+  history  PointHistory[]
+  commands ControlCommand[]
+  alarms   Alarm[]
+
+  @@unique([deviceId, objectType, objectInstance])
+}
+
+model PointHistory {
+  id         String   @id @default(cuid())
+  point      Point    @relation(fields: [pointId], references: [id])
+  pointId    String
+  value      Float
+  recordedAt DateTime @default(now())
+
+  @@index([pointId, recordedAt])
+}
+
+model ControlCommand {
+  id            String        @id @default(cuid())
+  point         Point         @relation(fields: [pointId], references: [id])
+  pointId       String
+  issuedBy      User          @relation(fields: [issuedById], references: [id])
+  issuedById    String
+  requestedValue Float
+  previousValue  Float?
+  status        CommandStatus
+  reason        String?
+  createdAt     DateTime      @default(now())
+}
+
+model Alarm {
+  id         String        @id @default(cuid())
+  point      Point         @relation(fields: [pointId], references: [id])
+  pointId    String
+  type       AlarmType
+  severity   AlarmSeverity @default(MEDIUM)
+  message    String
+  active     Boolean       @default(true)
+  raisedAt   DateTime      @default(now())
+  clearedAt  DateTime?
+}
+
 model Building {
   id        String   @id @default(cuid())
   name      String
@@ -72,6 +197,7 @@ model Building {
   maintenanceTickets MaintenanceTicket[]
   accessEvents       AccessEvent[]
   securityIncidents  SecurityIncident[]
+  devices            Device[]
 }
 
 model Unit {
@@ -104,6 +230,7 @@ model User {
   accessEvents       AccessEvent[]
   invoices           Invoice[]
   reportedIncidents  SecurityIncident[] @relation("ReportedIncidents")
+  issuedCommands     ControlCommand[]
 }
 
 model TenantLease {
