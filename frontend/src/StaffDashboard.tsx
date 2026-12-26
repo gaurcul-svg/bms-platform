@@ -38,7 +38,10 @@ export function StaffDashboard() {
           {session!.user.name} ({session!.user.role}) <button onClick={logout}>Log out</button>
         </div>
       </header>
-      <h1>Staff Dashboard</h1>
+      <h1>Welcome, {session!.user.name.split(" ")[0]}</h1>
+      <p className="text-dim" style={{ marginTop: "-0.75rem", marginBottom: "1.25rem" }}>
+        {session!.user.role === "ADMIN" ? "Administrator" : "Facility Manager"} console
+      </p>
       {error && <p className="error">{error}</p>}
 
       <section>

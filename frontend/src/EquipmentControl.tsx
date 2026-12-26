@@ -5,6 +5,7 @@ import { api, API_BASE } from "./api";
 import { Gauge, StatusLed } from "./Gauge";
 import { EquipmentIcon } from "./EquipmentIcon";
 import { Sparkline, TrendChart } from "./Sparkline";
+import { Building3D } from "./Building3D";
 
 type HistorySample = { value: number; recordedAt: string };
 
@@ -41,7 +42,7 @@ type Alarm = {
   active: boolean;
   acknowledged: boolean;
   raisedAt?: string;
-  point?: { name: string; device?: { name: string } };
+  point?: { name: string; device?: { name: string; floorId?: string | null } };
 };
 
 function fieldLabel(point: Point, tenantName: string) {
@@ -215,6 +216,24 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
 
   const currentFloor = floors.find((f) => f.id === selectedFloorId);
 
+  const alarmCountByFloorId = useMemo(() => {
+    const map: Record<string, number> = {};
+    let plant = 0;
+    for (const a of activeAlarms) {
+      const floorId = a.point?.device?.floorId;
+      if (floorId) map[floorId] = (map[floorId] ?? 0) + 1;
+      else plant += 1;
+    }
+    return { map, plant };
+  }, [activeAlarms]);
+
+  const building3dFloors = floors.map((f) => ({
+    id: f.id,
+    name: f.name,
+    alarmCount: alarmCountByFloorId.map[f.id] ?? 0,
+    tenantCount: f.tenants.length,
+  }));
+
   const onlineCount = devices.filter((d) => d.status === "ONLINE").length;
   const totalPoints = devices.reduce((sum, d) => sum + d.points.length, 0);
 
@@ -316,6 +335,13 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
           </tbody>
         </table>
       )}
+
+      <Building3D
+        floors={building3dFloors}
+        selectedFloorId={selectedFloorId}
+        onSelect={(id) => setSelectedFloorId(id)}
+        plantAlarmCount={alarmCountByFloorId.plant}
+      />
 
       <div className="floor-tabs">
         {floors.map((f) => (
