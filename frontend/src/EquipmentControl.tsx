@@ -5,7 +5,7 @@ import { api, API_BASE } from "./api";
 import { Gauge, StatusLed } from "./Gauge";
 import { EquipmentIcon } from "./EquipmentIcon";
 import { Sparkline, TrendChart } from "./Sparkline";
-import { Building3D } from "./Building3D";
+import { FloorTiles } from "./FloorTiles";
 
 type HistorySample = { value: number; recordedAt: string };
 
@@ -227,7 +227,7 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
     return { map, plant };
   }, [activeAlarms]);
 
-  const building3dFloors = floors.map((f) => ({
+  const floorTileData = floors.map((f) => ({
     id: f.id,
     name: f.name,
     alarmCount: alarmCountByFloorId.map[f.id] ?? 0,
@@ -336,8 +336,8 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
         </table>
       )}
 
-      <Building3D
-        floors={building3dFloors}
+      <FloorTiles
+        floors={floorTileData}
         selectedFloorId={selectedFloorId}
         onSelect={(id) => setSelectedFloorId(id)}
         plantAlarmCount={alarmCountByFloorId.plant}

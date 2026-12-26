@@ -706,73 +706,64 @@ ul li:last-child {
   margin-bottom: 0.9rem;
 }
 
-/* 3D isometric building visualization */
-.building3d-scene {
-  perspective: 2800px;
-  display: flex;
-  justify-content: center;
-  padding: 1.5rem 0 2.5rem;
+/* Floor navigation tile grid */
+.floor-tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 0.75rem;
+  padding: 0 0 1.5rem;
 }
 
-.building3d-stack {
+.floor-tile {
   position: relative;
-  width: 300px;
-  height: 480px;
-  transform-style: preserve-3d;
-  transform: rotateX(55deg) rotateZ(-38deg);
-}
-
-.building3d-slab {
-  position: absolute;
-  left: 20px;
-  right: 20px;
-  height: 38px;
-  bottom: calc(var(--depth) * 40px);
   background: linear-gradient(135deg, var(--panel-raised), var(--navy-light));
   border: 1px solid var(--accent);
-  border-radius: 4px;
-  box-shadow: 0 0 0 1px rgba(0, 184, 217, 0.15), 0 14px 0 -13px rgba(0, 0, 0, 0.6);
+  border-radius: 8px;
   cursor: pointer;
   color: var(--text);
   font-family: var(--mono);
-  font-size: 0.85rem;
+  padding: 0.9rem 0.6rem;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  transition: transform 0.15s ease, background 0.15s ease;
-  transform-style: preserve-3d;
+  gap: 0.2rem;
+  transition: transform 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
 }
 
-.building3d-slab:hover {
-  transform: translateZ(10px);
+.floor-tile:hover {
+  transform: translateY(-3px);
   background: linear-gradient(135deg, var(--accent-dim), var(--navy-light));
 }
 
-.building3d-slab.selected {
-  border-color: var(--accent);
+.floor-tile.selected {
   border-width: 2px;
   background: linear-gradient(135deg, var(--accent-dim), var(--panel-raised));
-  box-shadow: 0 0 20px var(--accent-dim), 0 14px 0 -13px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0 16px var(--accent-dim);
 }
 
-.building3d-slab.alarm {
+.floor-tile.alarm {
   border-color: var(--danger);
   background: linear-gradient(135deg, rgba(255, 92, 92, 0.25), var(--navy-light));
 }
 
-.building3d-plant {
+.floor-tile-plant {
   border-color: var(--warn);
   background: linear-gradient(135deg, rgba(255, 176, 32, 0.2), var(--navy-light));
 }
 
-.building3d-label {
-  transform: rotateZ(38deg) rotateX(-55deg);
+.floor-tile-name {
   font-weight: 700;
   letter-spacing: 0.03em;
-  font-size: 0.78rem;
+  font-size: 1rem;
 }
 
-.building3d-badge {
+.floor-tile-sub {
+  font-size: 0.68rem;
+  color: var(--text-dim);
+}
+
+.floor-tile-badge {
   position: absolute;
   top: -8px;
   right: -8px;
@@ -782,5 +773,4 @@ ul li:last-child {
   font-weight: 700;
   border-radius: 999px;
   padding: 0.05rem 0.4rem;
-  transform: rotateZ(38deg) rotateX(-55deg);
 }
