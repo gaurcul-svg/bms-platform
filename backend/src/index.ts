@@ -1,8 +1,37 @@
 import "dotenv/config";
+import { createServer } from "http";
 import { createApp } from "./app";
+import { BacnetGateway } from "./bacnet/gateway";
+import { startSimulatedFleet } from "./bacnet/simFleet";
+import { seedDemoFleet } from "./bacnet/seedDemoFleet";
+import { createRealtimeServer } from "./realtime/socket";
 
-const app = createApp();
-const port = Number(process.env.PORT) || 3000;
-app.listen(port, () => {
-  console.log(`BMS backend listening on port ${port}`);
+async function main() {
+  const simulateHardware = process.env.BACNET_SIMULATE !== "false";
+  if (simulateHardware) {
+    // Stands in for the building's real DDC panels until they're commissioned.
+    startSimulatedFleet();
+    await seedDemoFleet();
+  }
+
+  const gateway = new BacnetGateway();
+  const app = createApp(gateway);
+  const httpServer = createServer(app);
+  const realtime = createRealtimeServer(httpServer);
+
+  gateway.on({
+    onPointUpdate: (event) => realtime.emitPointUpdate(event),
+    onAlarm: (event) => realtime.emitAlarm(event),
+  });
+  gateway.startPolling(Number(process.env.BACNET_POLL_INTERVAL_MS) || 3000);
+
+  const port = Number(process.env.PORT) || 3000;
+  httpServer.listen(port, () => {
+    console.log(`BMS backend listening on port ${port}`);
+  });
+}
+
+main().catch((err) => {
+  console.error("Fatal startup error:", err);
+  process.exit(1);
 });

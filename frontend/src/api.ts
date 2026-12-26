@@ -52,4 +52,16 @@ export const api = {
     request<any[]>(`/hvac/zones?buildingId=${buildingId}`, token),
   updateHvacZone: (token: string, id: string, data: Record<string, unknown>) =>
     request<any>(`/hvac/zones/${id}`, token, { method: "PATCH", body: JSON.stringify(data) }),
+
+  devices: (token: string, buildingId: string) =>
+    request<any[]>(`/bms/devices?buildingId=${buildingId}`, token),
+  alarms: (token: string, buildingId: string) =>
+    request<any[]>(`/bms/alarms?buildingId=${buildingId}`, token),
+  sendPointCommand: (token: string, pointId: string, value: number) =>
+    request<{ status: string; reason?: string }>(`/bms/points/${pointId}/command`, token, {
+      method: "POST",
+      body: JSON.stringify({ value }),
+    }),
 };
+
+export { API_BASE };

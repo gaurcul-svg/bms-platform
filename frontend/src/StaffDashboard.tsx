@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "./AuthContext";
 import { api } from "./api";
+import { EquipmentControl } from "./EquipmentControl";
 
 export function StaffDashboard() {
   const { session, logout } = useAuth();
@@ -49,6 +50,8 @@ export function StaffDashboard() {
           ))}
         </ul>
       </section>
+
+      {buildings[0] && <EquipmentControl buildingId={buildings[0].id} />}
 
       <section>
         <h2>Maintenance tickets</h2>
