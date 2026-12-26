@@ -8,11 +8,32 @@ export function createPointsRouter(gateway: BacnetGateway) {
   const router = Router();
   router.use(requireAuth);
 
-  router.get("/devices", async (req, res) => {
+  router.get("/floors", async (req, res) => {
     const { buildingId } = req.query;
-    const devices = await prisma.device.findMany({
+    const floors = await prisma.floor.findMany({
       where: { buildingId: typeof buildingId === "string" ? buildingId : undefined },
-      include: { points: { orderBy: { name: "asc" } } },
+      include: { tenants: { orderBy: { name: "asc" } } },
+      orderBy: { sortOrder: "asc" },
+    });
+    res.json(floors);
+  });
+
+  router.get("/devices", async (req, res) => {
+    const { buildingId, floorId, tenantId } = req.query;
+    const devices = await prisma.device.findMany({
+      where: {
+        buildingId: typeof buildingId === "string" ? buildingId : undefined,
+        floorId: typeof floorId === "string" ? floorId : undefined,
+        points: typeof tenantId === "string" ? { some: { zone: { tenantId } } } : undefined,
+      },
+      include: {
+        floor: true,
+        points: {
+          orderBy: { name: "asc" },
+          where: typeof tenantId === "string" ? { OR: [{ zone: { tenantId } }, { zoneId: null }] } : undefined,
+          include: { zone: { include: { tenant: true } } },
+        },
+      },
       orderBy: { name: "asc" },
     });
     res.json(devices);
@@ -34,10 +55,21 @@ export function createPointsRouter(gateway: BacnetGateway) {
         active: activeOnly === "false" ? undefined : true,
         point: buildingId ? { device: { buildingId: String(buildingId) } } : undefined,
       },
-      include: { point: { include: { device: true } } },
-      orderBy: { raisedAt: "desc" },
+      include: {
+        point: { include: { device: { include: { floor: true } }, zone: { include: { tenant: true } } } },
+        acknowledgedBy: { select: { name: true } },
+      },
+      orderBy: [{ acknowledged: "asc" }, { raisedAt: "desc" }],
     });
     res.json(alarms);
+  });
+
+  router.post("/alarms/:id/acknowledge", requireRole("ADMIN", "STAFF"), async (req, res) => {
+    const alarm = await prisma.alarm.update({
+      where: { id: req.params.id },
+      data: { acknowledged: true, acknowledgedById: req.user!.sub, acknowledgedAt: new Date() },
+    });
+    res.json(alarm);
   });
 
   const commandSchema = z.object({ value: z.number() });

@@ -53,10 +53,17 @@ export const api = {
   updateHvacZone: (token: string, id: string, data: Record<string, unknown>) =>
     request<any>(`/hvac/zones/${id}`, token, { method: "PATCH", body: JSON.stringify(data) }),
 
-  devices: (token: string, buildingId: string) =>
-    request<any[]>(`/bms/devices?buildingId=${buildingId}`, token),
+  floors: (token: string, buildingId: string) => request<any[]>(`/bms/floors?buildingId=${buildingId}`, token),
+  devices: (token: string, buildingId: string, floorId?: string, tenantId?: string) => {
+    const params = new URLSearchParams({ buildingId });
+    if (floorId) params.set("floorId", floorId);
+    if (tenantId) params.set("tenantId", tenantId);
+    return request<any[]>(`/bms/devices?${params}`, token);
+  },
   alarms: (token: string, buildingId: string) =>
     request<any[]>(`/bms/alarms?buildingId=${buildingId}`, token),
+  acknowledgeAlarm: (token: string, alarmId: string) =>
+    request<any>(`/bms/alarms/${alarmId}/acknowledge`, token, { method: "POST" }),
   sendPointCommand: (token: string, pointId: string, value: number) =>
     request<{ status: string; reason?: string }>(`/bms/points/${pointId}/command`, token, {
       method: "POST",

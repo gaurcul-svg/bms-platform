@@ -1,12 +1,13 @@
 import { prisma } from "../lib/prisma";
-import { DEMO_BACNET_HOST, DEMO_FLEET } from "./demoFleet";
+import { DEMO_BACNET_HOST, DEMO_FLEET, TENANT_NAMES_LIST, TENANTS_PER_FLOOR } from "./demoFleet";
 import { OBJECT_TYPE_TO_PRISMA } from "./types";
 
 /**
- * Ensures the demo building has Device/Point rows matching DEMO_FLEET.
- * Idempotent — safe to run on every boot. In production this is replaced by
- * a commissioning step where an engineer registers each real DDC panel's IP,
- * BACnet device instance and object list.
+ * Ensures the demo building has the full Floor/Tenant/Zone/Device/Point
+ * hierarchy matching DEMO_FLEET. Idempotent — safe to run on every boot. In
+ * production this is replaced by a commissioning step where an engineer
+ * registers each real DDC panel's IP, BACnet device instance and object
+ * list, and the building's actual floor/tenant layout.
  */
 export async function seedDemoFleet() {
   let building = await prisma.building.findFirst({ orderBy: { createdAt: "asc" } });
@@ -16,7 +17,55 @@ export async function seedDemoFleet() {
     });
   }
 
+  const floorCache = new Map<number, string>();
+  const tenantCache = new Map<string, string>(); // `${floorIndex}:${tenantIndex}` -> tenantId
+  const zoneCache = new Map<string, string>(); // `${tenantId}:${zoneName}:${zoneType}` -> zoneId
+
+  async function getFloor(floorIndex: number) {
+    const cached = floorCache.get(floorIndex);
+    if (cached) return cached;
+    const name = `Floor ${floorIndex}`;
+    const floor = await prisma.floor.upsert({
+      where: { buildingId_name: { buildingId: building!.id, name } },
+      update: {},
+      create: { buildingId: building!.id, name, sortOrder: floorIndex },
+    });
+    floorCache.set(floorIndex, floor.id);
+    return floor.id;
+  }
+
+  async function getTenant(floorIndex: number, tenantIndex: number) {
+    const key = `${floorIndex}:${tenantIndex}`;
+    const cached = tenantCache.get(key);
+    if (cached) return cached;
+    const floorId = await getFloor(floorIndex);
+    const name = TENANT_NAMES_LIST[(tenantIndex - 1) % TENANT_NAMES_LIST.length];
+    const tenant = await prisma.tenant.upsert({
+      where: { floorId_name: { floorId, name } },
+      update: {},
+      create: { floorId, name, suite: `Suite ${floorIndex}0${tenantIndex}` },
+    });
+    tenantCache.set(key, tenant.id);
+    return tenant.id;
+  }
+
+  async function getZone(floorIndex: number, tenantIndex: number, zoneName: string, zoneType: string) {
+    const tenantId = await getTenant(floorIndex, tenantIndex);
+    const key = `${tenantId}:${zoneName}:${zoneType}`;
+    const cached = zoneCache.get(key);
+    if (cached) return cached;
+    const zone = await prisma.zone.upsert({
+      where: { tenantId_name_zoneType: { tenantId, name: zoneName, zoneType } },
+      update: {},
+      create: { tenantId, name: zoneName, zoneType },
+    });
+    zoneCache.set(key, zone.id);
+    return zone.id;
+  }
+
   for (const deviceSpec of DEMO_FLEET) {
+    const floorId = deviceSpec.floorIndex ? await getFloor(deviceSpec.floorIndex) : null;
+
     const device = await prisma.device.upsert({
       where: { buildingId_name: { buildingId: building.id, name: deviceSpec.name } },
       update: {
@@ -24,9 +73,11 @@ export async function seedDemoFleet() {
         port: deviceSpec.port,
         bacnetDeviceId: deviceSpec.bacnetDeviceId,
         equipmentType: deviceSpec.equipmentType,
+        floorId,
       },
       create: {
         buildingId: building.id,
+        floorId,
         name: deviceSpec.name,
         equipmentType: deviceSpec.equipmentType,
         protocol: "BACNET_IP",
@@ -38,6 +89,11 @@ export async function seedDemoFleet() {
     });
 
     for (const pointSpec of deviceSpec.points) {
+      const zoneId =
+        pointSpec.tenantIndex && pointSpec.zoneType && pointSpec.zoneName && deviceSpec.floorIndex
+          ? await getZone(deviceSpec.floorIndex, pointSpec.tenantIndex, pointSpec.zoneName, pointSpec.zoneType)
+          : null;
+
       await prisma.point.upsert({
         where: {
           deviceId_objectType_objectInstance: {
@@ -53,9 +109,11 @@ export async function seedDemoFleet() {
           writable: pointSpec.writable,
           minValue: pointSpec.minValue ?? null,
           maxValue: pointSpec.maxValue ?? null,
+          zoneId,
         },
         create: {
           deviceId: device.id,
+          zoneId,
           name: pointSpec.name,
           objectType: OBJECT_TYPE_TO_PRISMA[pointSpec.objectType] as any,
           objectInstance: pointSpec.objectInstance,
@@ -72,3 +130,5 @@ export async function seedDemoFleet() {
 
   return building;
 }
+
+export { TENANTS_PER_FLOOR };

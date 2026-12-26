@@ -27,6 +27,33 @@ type Listener = {
 };
 
 /**
+ * BACnet confirmed-service requests are tagged with a 1-byte invoke ID
+ * (0-255); node-bacnet recycles that counter per client instance. At
+ * building scale (hundreds of points polled every sweep) firing every
+ * read/write at once would wrap the ID space and silently drop/misroute
+ * responses. This limiter caps how many requests are in flight on our one
+ * client socket at a time, well under that 256 ceiling.
+ */
+class ConcurrencyLimiter {
+  private active = 0;
+  private queue: Array<() => void> = [];
+  constructor(private readonly max: number) {}
+
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.active >= this.max) {
+      await new Promise<void>((resolve) => this.queue.push(resolve));
+    }
+    this.active++;
+    try {
+      return await fn();
+    } finally {
+      this.active--;
+      this.queue.shift()?.();
+    }
+  }
+}
+
+/**
  * The DDC/field integration gateway: this is the only part of the backend
  * that speaks BACnet/IP. It polls present-value on every registered Point
  * over the wire (readProperty) and relays control commands down to field
@@ -37,6 +64,7 @@ type Listener = {
 export class BacnetGateway {
   private client: any;
   private listener: Listener = {};
+  private limiter = new ConcurrencyLimiter(32);
 
   constructor() {
     this.client = new Bacnet({ port: GATEWAY_CLIENT_PORT, interface: DEMO_BACNET_HOST, apduTimeout: 4000 });
@@ -50,20 +78,23 @@ export class BacnetGateway {
   }
 
   private readPresentValue(host: string, port: number, objectType: number, objectInstance: number): Promise<number> {
-    return new Promise((resolve, reject) => {
-      this.client.readProperty(
-        `${host}:${port}`,
-        { type: objectType, instance: objectInstance },
-        BACNET_PROPERTY_ID.PRESENT_VALUE,
-        {},
-        (err: Error | null, result: any) => {
-          if (err) return reject(err);
-          const value = result?.values?.[0]?.value;
-          if (typeof value !== "number") return reject(new Error("Malformed BACnet response"));
-          resolve(value);
-        },
-      );
-    });
+    return this.limiter.run(
+      () =>
+        new Promise((resolve, reject) => {
+          this.client.readProperty(
+            `${host}:${port}`,
+            { type: objectType, instance: objectInstance },
+            BACNET_PROPERTY_ID.PRESENT_VALUE,
+            {},
+            (err: Error | null, result: any) => {
+              if (err) return reject(err);
+              const value = result?.values?.[0]?.value;
+              if (typeof value !== "number") return reject(new Error("Malformed BACnet response"));
+              resolve(value);
+            },
+          );
+        }),
+    );
   }
 
   private writePresentValue(
@@ -73,30 +104,40 @@ export class BacnetGateway {
     objectInstance: number,
     value: number,
   ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const tag = isBinaryObjectType(objectType) ? BACNET_APPLICATION_TAG.ENUMERATED : BACNET_APPLICATION_TAG.REAL;
-      this.client.writeProperty(
-        `${host}:${port}`,
-        { type: objectType, instance: objectInstance },
-        BACNET_PROPERTY_ID.PRESENT_VALUE,
-        [{ type: tag, value }],
-        {},
-        (err: Error | null) => {
-          if (err) return reject(err);
-          resolve();
-        },
-      );
-    });
+    return this.limiter.run(
+      () =>
+        new Promise((resolve, reject) => {
+          const tag = isBinaryObjectType(objectType) ? BACNET_APPLICATION_TAG.ENUMERATED : BACNET_APPLICATION_TAG.REAL;
+          this.client.writeProperty(
+            `${host}:${port}`,
+            { type: objectType, instance: objectInstance },
+            BACNET_PROPERTY_ID.PRESENT_VALUE,
+            [{ type: tag, value }],
+            {},
+            (err: Error | null) => {
+              if (err) return reject(err);
+              resolve();
+            },
+          );
+        }),
+    );
   }
 
-  /** One polling sweep across every known point. Safe to call on an interval. */
+  /**
+   * One polling sweep across every known point. Devices are polled
+   * concurrently (each physical DDC panel is an independent round-trip), and
+   * points within a device are also read concurrently, so a building's worth
+   * of equipment (dozens of panels, hundreds of points) completes well
+   * within the poll interval instead of one giant serial queue.
+   */
   async pollOnce() {
     const devices = await prisma.device.findMany({ include: { points: true } });
+    await Promise.all(devices.map((device) => this.pollDevice(device)));
+  }
 
-    for (const device of devices) {
-      let deviceReachable = true;
-
-      for (const point of device.points) {
+  private async pollDevice(device: Awaited<ReturnType<typeof prisma.device.findMany>>[number] & { points: any[] }) {
+    const results = await Promise.all(
+      device.points.map(async (point) => {
         try {
           const value = await this.readPresentValue(
             device.host,
@@ -120,20 +161,22 @@ export class BacnetGateway {
           });
 
           await this.evaluateAlarms(point.id, device.buildingId, point.minValue, point.maxValue, value);
+          return true;
         } catch (err) {
-          deviceReachable = false;
+          return false;
         }
-      }
+      }),
+    );
 
-      const newStatus = deviceReachable ? "ONLINE" : "OFFLINE";
-      if (device.status !== newStatus) {
-        await prisma.device.update({
-          where: { id: device.id },
-          data: { status: newStatus, lastSeenAt: deviceReachable ? new Date() : device.lastSeenAt },
-        });
-      } else if (deviceReachable) {
-        await prisma.device.update({ where: { id: device.id }, data: { lastSeenAt: new Date() } });
-      }
+    const deviceReachable = device.points.length === 0 || results.some(Boolean);
+    const newStatus = deviceReachable ? "ONLINE" : "OFFLINE";
+    if (device.status !== newStatus) {
+      await prisma.device.update({
+        where: { id: device.id },
+        data: { status: newStatus, lastSeenAt: deviceReachable ? new Date() : device.lastSeenAt },
+      });
+    } else if (deviceReachable) {
+      await prisma.device.update({ where: { id: device.id }, data: { lastSeenAt: new Date() } });
     }
   }
 
