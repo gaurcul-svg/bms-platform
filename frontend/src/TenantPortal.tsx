@@ -45,7 +45,8 @@ export function TenantPortal() {
           {session!.user.name} <button onClick={logout}>Log out</button>
         </div>
       </header>
-      <h1>Tenant Portal</h1>
+      <h1>Welcome, {session!.user.name.split(" ")[0]}</h1>
+      <p className="text-dim" style={{ marginTop: "-0.75rem", marginBottom: "1.25rem" }}>Tenant portal</p>
       {error && <p className="error">{error}</p>}
 
       <section>
