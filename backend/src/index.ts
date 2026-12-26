@@ -4,6 +4,7 @@ import { createApp } from "./app";
 import { BacnetGateway } from "./bacnet/gateway";
 import { startSimulatedFleet } from "./bacnet/simFleet";
 import { seedDemoFleet } from "./bacnet/seedDemoFleet";
+import { backfillPointHistory } from "./bacnet/backfillHistory";
 import { createRealtimeServer } from "./realtime/socket";
 
 // A transient DB hiccup (e.g. a momentary pool timeout) throwing inside an
@@ -21,6 +22,7 @@ async function main() {
     // Stands in for the building's real DDC panels until they're commissioned.
     startSimulatedFleet();
     await seedDemoFleet();
+    await backfillPointHistory();
   }
 
   const gateway = new BacnetGateway();

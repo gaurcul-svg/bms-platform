@@ -4,6 +4,9 @@ import { useAuth } from "./AuthContext";
 import { api, API_BASE } from "./api";
 import { Gauge, StatusLed } from "./Gauge";
 import { EquipmentIcon } from "./EquipmentIcon";
+import { Sparkline, TrendChart } from "./Sparkline";
+
+type HistorySample = { value: number; recordedAt: string };
 
 type Point = {
   id: string;
@@ -121,6 +124,9 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sparklines, setSparklines] = useState<Record<string, HistorySample[]>>({});
+  const [trendPoint, setTrendPoint] = useState<Point | null>(null);
+  const [trendSamples, setTrendSamples] = useState<HistorySample[] | null>(null);
   const socketRef = useRef<Socket | null>(null);
 
   useEffect(() => {
@@ -179,6 +185,30 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
       socket.disconnect();
     };
   }, [token, buildingId]);
+
+  useEffect(() => {
+    const ids = devices
+      .flatMap((d) => d.points)
+      .filter((p) => !p.zone && p.unit !== "bool")
+      .map((p) => p.id);
+    if (ids.length === 0) {
+      setSparklines({});
+      return;
+    }
+    api
+      .pointHistoryBulk(token, ids, 40)
+      .then(setSparklines)
+      .catch(() => {});
+  }, [token, devices.map((d) => d.id).join(",")]);
+
+  function openTrend(point: Point) {
+    setTrendPoint(point);
+    setTrendSamples(null);
+    api
+      .pointHistory(token, point.id, 300)
+      .then(setTrendSamples)
+      .catch((err: any) => setError(err.message));
+  }
 
   const activeAlarms = useMemo(() => alarms.filter((a) => a.active && !a.acknowledged), [alarms]);
   const acknowledgedAlarms = useMemo(() => alarms.filter((a) => a.active && a.acknowledged), [alarms]);
@@ -372,6 +402,9 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
                           label={point.name}
                           unit={point.unit === "degC" ? "\u00b0C" : point.unit === "percent" ? "%" : point.unit}
                         />
+                        <button className="sparkline-button" onClick={() => openTrend(point)} title="View 10-day trend">
+                          <Sparkline samples={sparklines[point.id] ?? []} />
+                        </button>
                         <PointControl
                           point={point}
                           canControl={canControl}
@@ -405,7 +438,13 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
                         {points.map((point) => (
                           <td key={point.id}>
                             <div className="dense-cell">
-                              <span className={isBoolean(point) ? "mono" : "mono"}>{formatValue(point)}</span>
+                              {isBoolean(point) ? (
+                                <span className="mono">{formatValue(point)}</span>
+                              ) : (
+                                <button className="mono value-link" onClick={() => openTrend(point)} title="View 10-day trend">
+                                  {formatValue(point)}
+                                </button>
+                              )}
                               <PointControl
                                 point={point}
                                 canControl={canControl}
@@ -429,6 +468,25 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
         })}
         {devices.length === 0 && <p className="text-dim">No equipment for this selection.</p>}
       </div>
+
+      {trendPoint && (
+        <div className="trend-modal-backdrop" onClick={() => setTrendPoint(null)}>
+          <div className="trend-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="trend-modal-header">
+              <strong>{trendPoint.name}</strong>
+              <button onClick={() => setTrendPoint(null)}>Close</button>
+            </div>
+            {trendSamples === null ? (
+              <p className="text-dim">Loading 10-day trend&hellip;</p>
+            ) : (
+              <TrendChart
+                samples={trendSamples}
+                unit={trendPoint.unit === "degC" ? "\u00b0C" : trendPoint.unit === "percent" ? "%" : ` ${trendPoint.unit}`}
+              />
+            )}
+          </div>
+        </div>
+      )}
     </section>
   );
 }

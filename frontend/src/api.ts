@@ -69,6 +69,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ value }),
     }),
+  pointHistory: (token: string, pointId: string, take = 300) =>
+    request<{ value: number; recordedAt: string }[]>(`/bms/points/${pointId}/history?take=${take}`, token),
+  pointHistoryBulk: (token: string, pointIds: string[], take = 60) =>
+    request<Record<string, { value: number; recordedAt: string }[]>>(
+      `/bms/points/history/bulk?ids=${pointIds.join(",")}&take=${take}`,
+      token,
+    ),
 };
 
 export { API_BASE };
