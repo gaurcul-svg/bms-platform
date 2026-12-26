@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { io, type Socket } from "socket.io-client";
 import { useAuth } from "./AuthContext";
 import { api, API_BASE } from "./api";
+import { Gauge, StatusLed } from "./Gauge";
+import { EquipmentIcon } from "./EquipmentIcon";
 
 type Point = {
   id: string;
@@ -12,6 +14,7 @@ type Point = {
   minValue: number | null;
   maxValue: number | null;
   presentValue: number | null;
+  zone?: { tenant: { id: string; name: string } } | null;
 };
 
 type Device = {
@@ -34,13 +37,75 @@ type Alarm = {
   message: string;
   active: boolean;
   acknowledged: boolean;
+  raisedAt?: string;
   point?: { name: string; device?: { name: string } };
 };
 
+function fieldLabel(point: Point, tenantName: string) {
+  return point.name.startsWith(tenantName) ? point.name.slice(tenantName.length).trim() : point.name;
+}
+
+function isBoolean(point: Point) {
+  return point.unit === "bool";
+}
+
 function formatValue(point: Point) {
-  if (point.presentValue === null || point.presentValue === undefined) return "—";
-  if (point.unit === "bool") return point.presentValue >= 0.5 ? "ON" : "OFF";
-  return `${point.presentValue.toFixed(1)} ${point.unit === "degC" ? "\u00b0C" : point.unit}`;
+  if (point.presentValue === null || point.presentValue === undefined) return "\u2014";
+  if (isBoolean(point)) return point.presentValue >= 0.5 ? "ON" : "OFF";
+  const unit = point.unit === "degC" ? "\u00b0C" : point.unit === "percent" ? "%" : ` ${point.unit}`;
+  return `${point.presentValue.toFixed(1)}${unit}`;
+}
+
+function PointControl({
+  point,
+  canControl,
+  pending,
+  draft,
+  onDraft,
+  onSetpoint,
+  onToggle,
+}: {
+  point: Point;
+  canControl: boolean;
+  pending: boolean;
+  draft: string | undefined;
+  onDraft: (v: string) => void;
+  onSetpoint: () => void;
+  onToggle: () => void;
+}) {
+  if (canControl && point.writable && point.kind === "SETPOINT") {
+    return (
+      <span className="setpoint-control">
+        <input
+          type="number"
+          step="0.5"
+          min={point.minValue ?? undefined}
+          max={point.maxValue ?? undefined}
+          placeholder={point.presentValue?.toFixed(1)}
+          value={draft ?? ""}
+          onChange={(e) => onDraft(e.target.value)}
+        />
+        <button disabled={pending} onClick={onSetpoint}>
+          Set
+        </button>
+      </span>
+    );
+  }
+  if (canControl && point.writable && point.kind === "COMMAND") {
+    const on = (point.presentValue ?? 0) >= 0.5;
+    return (
+      <button
+        className={`toggle-switch ${on ? "on" : "off"}`}
+        disabled={pending}
+        onClick={onToggle}
+        aria-pressed={on}
+        title={on ? "Turn off" : "Turn on"}
+      >
+        <span className="toggle-knob" />
+      </button>
+    );
+  }
+  return null;
 }
 
 export function EquipmentControl({ buildingId }: { buildingId: string }) {
@@ -120,6 +185,9 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
 
   const currentFloor = floors.find((f) => f.id === selectedFloorId);
 
+  const onlineCount = devices.filter((d) => d.status === "ONLINE").length;
+  const totalPoints = devices.reduce((sum, d) => sum + d.points.length, 0);
+
   async function acknowledge(alarmId: string) {
     try {
       await api.acknowledgeAlarm(token, alarmId);
@@ -164,26 +232,59 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
   }
 
   return (
-    <section>
-      <h2>Equipment control (live BACnet/IP)</h2>
+    <section className="bms-console">
+      <div className="console-header">
+        <h2>Equipment control &mdash; live BACnet/IP</h2>
+        <div className="console-stats">
+          <div className="stat-tile">
+            <span className="stat-value">
+              {onlineCount}/{devices.length}
+            </span>
+            <span className="stat-label">Devices online</span>
+          </div>
+          <div className="stat-tile">
+            <span className="stat-value">{totalPoints}</span>
+            <span className="stat-label">Points polled</span>
+          </div>
+          <div className={`stat-tile ${activeAlarms.length > 0 ? "stat-alert" : ""}`}>
+            <span className="stat-value">{activeAlarms.length}</span>
+            <span className="stat-label">Active alarms</span>
+          </div>
+        </div>
+      </div>
+
       {error && <p className="error">{error}</p>}
 
-      {activeAlarms.length > 0 && (
-        <div className="alarm-banner">
-          {activeAlarms.map((a) => (
-            <div key={a.id} className="alarm-row">
-              <span>
-                ⚠ [{a.severity}] {a.point?.device?.name ? `${a.point.device.name} — ` : ""}
-                {a.point?.name ? `${a.point.name}: ` : ""}
-                {a.message}
-              </span>
-              {canControl && <button onClick={() => acknowledge(a.id)}>Acknowledge</button>}
-            </div>
-          ))}
-        </div>
-      )}
-      {acknowledgedAlarms.length > 0 && (
-        <p className="text-dim">{acknowledgedAlarms.length} alarm(s) acknowledged, still active.</p>
+      {(activeAlarms.length > 0 || acknowledgedAlarms.length > 0) && (
+        <table className="alarm-console">
+          <thead>
+            <tr>
+              <th>Sev</th>
+              <th>Source</th>
+              <th>Message</th>
+              <th>State</th>
+              {canControl && <th></th>}
+            </tr>
+          </thead>
+          <tbody>
+            {[...activeAlarms, ...acknowledgedAlarms].map((a) => (
+              <tr key={a.id} className={a.acknowledged ? "alarm-ack" : `alarm-${a.severity.toLowerCase()}`}>
+                <td>
+                  <span className={`sev-chip sev-${a.severity.toLowerCase()}`}>{a.severity}</span>
+                </td>
+                <td className="mono">
+                  {a.point?.device?.name ?? ""}
+                  {a.point?.name ? ` / ${a.point.name}` : ""}
+                </td>
+                <td>{a.message}</td>
+                <td>{a.acknowledged ? "Acknowledged" : "Unacknowledged"}</td>
+                {canControl && (
+                  <td>{!a.acknowledged && <button onClick={() => acknowledge(a.id)}>Ack</button>}</td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
 
       <div className="floor-tabs">
@@ -221,47 +322,111 @@ export function EquipmentControl({ buildingId }: { buildingId: string }) {
       )}
 
       <div className="device-grid">
-        {devices.map((device) => (
-          <div key={device.id} className="device-card">
-            <div className="device-card-header">
-              <strong>{device.name}</strong>
-              <span className={`status-pill status-${device.status.toLowerCase()}`}>{device.status}</span>
+        {devices.map((device) => {
+          const headlinePoints = device.points.filter((p) => !p.zone);
+          const zonedPoints = device.points.filter((p) => p.zone);
+          const tenantGroups = new Map<string, Point[]>();
+          for (const p of zonedPoints) {
+            const key = p.zone!.tenant.name;
+            if (!tenantGroups.has(key)) tenantGroups.set(key, []);
+            tenantGroups.get(key)!.push(p);
+          }
+
+          return (
+            <div key={device.id} className={tenantGroups.size > 0 ? "device-card device-card-wide" : "device-card"}>
+              <div className="device-card-header">
+                <span className="device-icon">
+                  <EquipmentIcon type={device.equipmentType} />
+                </span>
+                <strong>{device.name}</strong>
+                <StatusLed status={device.status} />
+                <span className={`status-pill status-${device.status.toLowerCase()}`}>{device.status}</span>
+              </div>
+
+              {headlinePoints.length > 0 && (
+                <div className="gauge-strip">
+                  {headlinePoints.map((point) =>
+                    isBoolean(point) ? (
+                      <div key={point.id} className="digital-readout">
+                        <span className={`digital-led ${(point.presentValue ?? 0) >= 0.5 ? "on" : "off"}`} />
+                        <div>
+                          <div className="digital-name">{point.name}</div>
+                          <div className="digital-value">{formatValue(point)}</div>
+                        </div>
+                        <PointControl
+                          point={point}
+                          canControl={canControl}
+                          pending={pending === point.id}
+                          draft={drafts[point.id]}
+                          onDraft={(v) => setDrafts((d) => ({ ...d, [point.id]: v }))}
+                          onSetpoint={() => applySetpoint(point)}
+                          onToggle={() => toggleCommand(point)}
+                        />
+                      </div>
+                    ) : (
+                      <div key={point.id} className="gauge-with-control">
+                        <Gauge
+                          value={point.presentValue}
+                          min={point.minValue ?? 0}
+                          max={point.maxValue ?? 100}
+                          label={point.name}
+                          unit={point.unit === "degC" ? "\u00b0C" : point.unit === "percent" ? "%" : point.unit}
+                        />
+                        <PointControl
+                          point={point}
+                          canControl={canControl}
+                          pending={pending === point.id}
+                          draft={drafts[point.id]}
+                          onDraft={(v) => setDrafts((d) => ({ ...d, [point.id]: v }))}
+                          onSetpoint={() => applySetpoint(point)}
+                          onToggle={() => toggleCommand(point)}
+                        />
+                      </div>
+                    ),
+                  )}
+                </div>
+              )}
+
+              {tenantGroups.size > 0 && (
+                <div className="tenant-table-wrap">
+                <table className="tenant-point-table">
+                  <thead>
+                    <tr>
+                      <th>Company</th>
+                      {Array.from(tenantGroups.entries())[0][1].map((p) => (
+                        <th key={p.id.slice(0, 6) + p.name}>{fieldLabel(p, Array.from(tenantGroups.keys())[0])}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Array.from(tenantGroups.entries()).map(([tenantName, points]) => (
+                      <tr key={tenantName}>
+                        <td className="tenant-name">{tenantName}</td>
+                        {points.map((point) => (
+                          <td key={point.id}>
+                            <div className="dense-cell">
+                              <span className={isBoolean(point) ? "mono" : "mono"}>{formatValue(point)}</span>
+                              <PointControl
+                                point={point}
+                                canControl={canControl}
+                                pending={pending === point.id}
+                                draft={drafts[point.id]}
+                                onDraft={(v) => setDrafts((d) => ({ ...d, [point.id]: v }))}
+                                onSetpoint={() => applySetpoint(point)}
+                                onToggle={() => toggleCommand(point)}
+                              />
+                            </div>
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                </div>
+              )}
             </div>
-            <table>
-              <tbody>
-                {device.points.map((point) => (
-                  <tr key={point.id}>
-                    <td>{point.name}</td>
-                    <td>{formatValue(point)}</td>
-                    <td>
-                      {canControl && point.writable && point.kind === "SETPOINT" && (
-                        <span className="setpoint-control">
-                          <input
-                            type="number"
-                            step="0.5"
-                            min={point.minValue ?? undefined}
-                            max={point.maxValue ?? undefined}
-                            placeholder={point.presentValue?.toFixed(1)}
-                            value={drafts[point.id] ?? ""}
-                            onChange={(e) => setDrafts((d) => ({ ...d, [point.id]: e.target.value }))}
-                          />
-                          <button disabled={pending === point.id} onClick={() => applySetpoint(point)}>
-                            Set
-                          </button>
-                        </span>
-                      )}
-                      {canControl && point.writable && point.kind === "COMMAND" && (
-                        <button disabled={pending === point.id} onClick={() => toggleCommand(point)}>
-                          {(point.presentValue ?? 0) >= 0.5 ? "Turn off" : "Turn on"}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ))}
+          );
+        })}
         {devices.length === 0 && <p className="text-dim">No equipment for this selection.</p>}
       </div>
     </section>
